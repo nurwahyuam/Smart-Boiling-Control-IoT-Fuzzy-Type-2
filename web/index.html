@@ -11,12 +11,21 @@
     <h1>DASHBOARD MONITORING PEREBUSAN JAMU BERBASIS IoT</h1>
     <div class="akun">
       <span>👤 Admin Jamu</span>
+      <button type="button" id="keluar" hidden>Keluar</button>
       <span class="lencana abu" id="online">Menghubungkan…</span>
       <button type="button" id="tombolUrl">Atur database</button>
     </div>
   </header>
 
-  <main>
+  <form id="login" class="panel" hidden>
+    <h2>Login Admin</h2>
+    <label>Email<input type="email" id="email" autocomplete="username" required></label>
+    <label>Password<input type="password" id="sandi" autocomplete="current-password" required></label>
+    <button type="submit" id="masuk">Masuk</button>
+    <p id="loginPesan" role="alert"></p>
+  </form>
+
+  <main hidden>
     <div class="pesan" id="pesan" role="alert" hidden></div>
 
     <section class="kartu-baris">
@@ -71,6 +80,7 @@
   </main>
 
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
   <script src="js/config.js"></script>
   <script src="js/app.js"></script>

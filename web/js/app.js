@@ -188,7 +188,7 @@
 
   function gagal(err) {
     galatDb = /permission/i.test(err.message)
-      ? "Akses ditolak oleh Firebase. Periksa tab Rules di Realtime Database: path /logs dan /event_terakhir harus bisa dibaca."
+      ? "Akses ditolak oleh Firebase. Periksa tab Rules: UID akun ini harus diizinkan membaca /logs dan /event_terakhir."
       : "Gagal membaca database: " + err.message;
     render();
   }
@@ -200,7 +200,12 @@
     db.ref(".info/connected").on("value", (s) => { tersambung = s.val() === true; render(); });
     db.ref(".info/serverTimeOffset").on("value", (s) => { offsetServer = s.val() || 0; render(); });
 
-    db.ref("logs").orderByKey().limitToLast(K.jumlahLogDiambil).on("value", (snap) => {
+    // Data hanya dibaca setelah admin login
+    const refLogs = db.ref("logs").orderByKey().limitToLast(K.jumlahLogDiambil);
+    const refEvent = db.ref("event_terakhir");
+
+    function mulaiBaca() {
+    refLogs.on("value", (snap) => {
       const baru = [];
       snap.forEach((anak) => {
         const v = anak.val();
@@ -211,7 +216,42 @@
       semua();
     }, gagal);
 
-    db.ref("event_terakhir").on("value", (s) => { event = s.val(); render(); }, gagal);
+    refEvent.on("value", (s) => { event = s.val(); render(); }, gagal);
+    }
+
+    if (!K.firebase.apiKey) {
+      $("login").hidden = false;
+      $("masuk").disabled = true;
+      $("loginPesan").textContent = "apiKey belum diisi di config.js.";
+    } else {
+      const auth = firebase.auth();
+      auth.onAuthStateChanged((user) => {
+        refLogs.off();
+        refEvent.off();
+        logs = []; event = null; galatDb = "";
+        $("login").hidden = !!user;
+        $("keluar").hidden = !user;
+        document.querySelector("main").hidden = !user;
+        semua();
+        if (user) mulaiBaca();
+      });
+      $("login").onsubmit = (e) => {
+        e.preventDefault();
+        $("loginPesan").textContent = "";
+        $("masuk").disabled = true;
+        auth.signInWithEmailAndPassword($("email").value.trim(), $("sandi").value)
+          .then(() => { $("sandi").value = ""; })
+          .catch((err) => {
+            $("loginPesan").textContent = /network/i.test(err.code) ? "Tidak ada koneksi internet."
+              : /api-key/i.test(err.code) ? "apiKey di config.js salah."
+              : /too-many/i.test(err.code) ? "Terlalu banyak percobaan. Coba lagi nanti."
+              : /operation-not-allowed|configuration/i.test(err.code) ? "Login Email/Password belum diaktifkan di Firebase."
+              : "Email atau password salah.";
+          })
+          .finally(() => { $("masuk").disabled = false; });
+      };
+      $("keluar").onclick = () => auth.signOut();
+    }
 
     setTimeout(() => {
       if (!tersambung && !galatDb) {

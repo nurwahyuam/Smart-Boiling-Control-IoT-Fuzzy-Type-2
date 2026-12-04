@@ -67,3 +67,10 @@ th { background:#f1f3fb; color:#565f89; position:sticky; top:0; }
 tbody tr:hover { background:#f8f9fd; }
 .garis.suhu { border-top-color:#7c83db; }
 .garis.sp { border-top-color:#e0a15e; }
+
+/* --- Login --- */
+#login { width:min(360px, calc(100% - 32px)); margin:48px auto; display:grid; gap:14px; }
+#login h2, #login p { margin:0; }
+#login label { display:grid; gap:6px; font-size:.85rem; color:var(--redup); }
+#login input { font:inherit; padding:9px 12px; border:1px solid #d9ddf0; border-radius:10px; color:var(--teks); }
+#login p { color:#a8444f; font-size:.85rem; }
