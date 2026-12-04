@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dasbor Perebusan Jamu</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header>
+    <h1>DASHBOARD MONITORING PEREBUSAN JAMU BERBASIS IoT</h1>
+    <div class="akun">
+      <span>👤 Admin Jamu</span>
+      <span class="lencana abu" id="online">Menghubungkan…</span>
+      <button type="button" id="tombolUrl">Atur database</button>
+    </div>
+  </header>
+
+  <main>
+    <div class="pesan" id="pesan" role="alert" hidden></div>
+
+    <section class="kartu-baris">
+      <article class="kartu">
+        <h2>🌡️ Suhu Saat Ini</h2>
+        <p class="angka"><span id="suhu">--</span> <small>°C</small></p>
+        <p class="ket" id="suhuKet">Menunggu data</p>
+      </article>
+      <article class="kartu">
+        <h2>⏱️ Sisa Waktu Perebusan</h2>
+        <p class="angka"><span id="sisa">--:--</span> <small>menit:detik</small></p>
+        <p class="ket" id="sisaKet">Menunggu data</p>
+      </article>
+      <article class="kartu">
+        <h2>⚙️ Status Proses</h2>
+        <p class="status-besar"><span class="lencana abu" id="status">Belum ada data</span></p>
+        <p class="ket" id="statusKet">&nbsp;</p>
+      </article>
+    </section>
+
+    <section class="tengah">
+      <article class="panel">
+        <h2>Grafik Suhu Real-Time</h2>
+        <p class="legenda"><span class="garis suhu"></span>Suhu <span class="garis sp"></span>Setpoint</p>
+        <div id="grafik"><p class="kosong">Belum ada data</p></div>
+        <div id="tooltip" hidden></div>
+      </article>
+      <article class="panel">
+        <h2>Panel Informasi Sistem</h2>
+        <dl>
+          <dt>Setpoint Suhu</dt><dd id="setpoint">--</dd>
+          <dt>Jam Mulai Perebusan</dt><dd id="mulai">--</dd>
+          <dt>Jam Saat Ini</dt><dd id="jam">--</dd>
+          <dt id="labelSelesai">Jam Selesai (Estimasi)</dt><dd id="selesai">--</dd>
+          <dt>Posisi Servo</dt><dd id="servo">--</dd>
+          <dt>Data Terakhir</dt><dd id="terakhir">--</dd>
+          <dt>Koneksi Firebase</dt><dd><span class="lencana abu" id="fb">--</span></dd>
+          <dt>Koneksi ESP32</dt><dd><span class="lencana abu" id="esp">--</span></dd>
+        </dl>
+      </article>
+    </section>
+
+    <section class="panel">
+      <h2>Riwayat Data Monitoring</h2>
+      <div class="gulir">
+        <table>
+          <thead><tr><th>Timestamp</th><th>Suhu (°C)</th><th>Sisa Waktu</th><th>Status Sistem</th></tr></thead>
+          <tbody id="riwayat"><tr><td colspan="4">Belum ada data</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
