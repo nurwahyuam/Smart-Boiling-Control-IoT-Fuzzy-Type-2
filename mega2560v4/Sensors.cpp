@@ -1,5 +1,6 @@
 #include "sensors.h"
 #include "config.h"
+#include "control.h"
 #include <Adafruit_MAX31865.h>
 #include <RTClib.h>
 #include <Servo.h>
@@ -63,16 +64,14 @@ void cekSemuaKomponen() {
   cekMAX31865();
   cekRTC();
   cekServo();
-  cekRelay();
   cekBuzzer();
   komponen.lcd_ok = true;
 
-  int okCount = 0, total = 6;
+  int okCount = 0, total = 5;
   if (komponen.max31865_ok) okCount++;
   if (komponen.pt100_ok)    okCount++;
   if (komponen.rtc_ok)      okCount++;
   if (komponen.servo_ok)    okCount++;
-  if (komponen.relay_ok)    okCount++;
   if (komponen.buzzer_ok)   okCount++;
 
   Serial.println(F("----------------------------------------"));
@@ -150,24 +149,16 @@ void cekRTC() {
 
 void cekServo() {
   Serial.print(F("[3] Servo Valve ... "));
-  servoValve.write(45); delay(400);
-  servoValve.write(0);  delay(400);
+  setKatup(45); delay(400);
+  setKatup(0);  delay(400);
   komponen.servo_ok = true;
   Serial.println(F("OK (uji gerak 0-45-0)"));
 }
 
-void cekRelay() {
-  Serial.print(F("[4] Relay Solenoid ... "));
-  digitalWrite(PIN_SOLENOID, HIGH); delay(300);
-  digitalWrite(PIN_SOLENOID, LOW);  delay(300);
-  komponen.relay_ok = true;
-  Serial.println(F("OK (uji klik ON-OFF)"));
-}
-
 void cekBuzzer() {
-  Serial.print(F("[5] Buzzer ... "));
-  digitalWrite(PIN_BUZZER, HIGH); delay(200);
-  digitalWrite(PIN_BUZZER, LOW);  delay(200);
+  Serial.print(F("[4] Buzzer ... "));
+  digitalWrite(PIN_BUZZER, LOW);  delay(200);   // bunyi (aktif-LOW)
+  digitalWrite(PIN_BUZZER, HIGH); delay(200);   // diam
   komponen.buzzer_ok = true;
   Serial.println(F("OK (uji bunyi singkat)"));
 }
@@ -180,7 +171,6 @@ String statusKomponenCSV() {
   s += komponen.rtc_ok ? "1" : "0";      s += ",";
   s += String(komponen.rtc_info);         s += ",";
   s += komponen.servo_ok ? "1" : "0";    s += ",";
-  s += komponen.relay_ok ? "1" : "0";    s += ",";
   s += komponen.buzzer_ok ? "1" : "0";
   return s;
 }

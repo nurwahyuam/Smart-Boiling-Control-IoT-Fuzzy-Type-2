@@ -3,11 +3,14 @@
 #include "types.h"
 #include "sensors.h"
 #include "control.h"
+#include <RTClib.h>
 
 extern uint8_t bacaFault();
 extern void clearFault();
 extern float bacaSuhu();
 extern bool bacaRTC(char* tanggal, char* waktu);
+extern RTC_DS3231 rtc;
+extern bool rtcReady;
 
 // =====================================================
 // KIRIM DATA MENTAH
@@ -95,6 +98,24 @@ void prosesPerintah(String perintah) {
       Serial1.println("ERR,INVALID_TIME");
     }
   }
+  else if (perintah.startsWith("CMD,SETRTC,")) {
+    // Format: CMD,SETRTC,YYYY,MM,DD,HH,MM,SS (waktu lokal WIB dari ESP32/NTP)
+    int th, bl, tg, jm, mn, dt;
+    int n = sscanf(perintah.c_str() + 11, "%d,%d,%d,%d,%d,%d", &th, &bl, &tg, &jm, &mn, &dt);
+    if (!rtcReady) {
+      Serial1.println("ERR,RTC_NOT_READY");
+    } else if (n == 6 && th >= 2024 && th <= 2099 && bl >= 1 && bl <= 12 &&
+               tg >= 1 && tg <= 31 && jm >= 0 && jm <= 23 &&
+               mn >= 0 && mn <= 59 && dt >= 0 && dt <= 59) {
+      rtc.adjust(DateTime(th, bl, tg, jm, mn, dt));
+      komponen.rtc_ok = true;
+      Serial1.println("ACK,SETRTC");
+      Serial.println(F("RTC disinkronkan dari ESP32"));
+      periksaKesiapan();
+    } else {
+      Serial1.println("ERR,INVALID_SETRTC");
+    }
+  }
   else if (perintah == "CMD,STATUS") {
     Serial1.print("STATE,"); Serial1.println(namaState());
   }
@@ -123,6 +144,7 @@ void prosesPerintah(String perintah) {
 // =====================================================
 void kirimStatusAwal() {
   Serial1.println("EVENT,MEGA_READY");
+  Serial1.println("REQ,RTC_SYNC");
   Serial1.println("STATE,WAITING");
   Serial1.println(statusKomponenCSV());
 }

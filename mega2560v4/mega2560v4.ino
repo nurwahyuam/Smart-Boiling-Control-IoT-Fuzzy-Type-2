@@ -15,7 +15,7 @@
 ComponentStatus komponen;
 SystemState state = WAITING;
 
-float setpointSuhu  = 0.0;
+float setpointSuhu  = 90.0;
 int   setpointWaktu = 0;
 bool  setpointDiterima = false;
 bool  waktuDiterima    = false;
@@ -58,8 +58,8 @@ String namaState() {
 String namaStateSingkat() {
   switch (state) {
     case WAITING:  return "WAIT";
-    case RUNNING:  return "RUN";
-    case FINISHED: return "FIN";
+    case RUNNING:  return "RUN ";
+    case FINISHED: return "FIN ";
     case STOPPED:  return "STOP";
     default:       return "?";
   }

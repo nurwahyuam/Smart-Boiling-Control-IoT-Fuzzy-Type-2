@@ -11,7 +11,6 @@ struct ComponentStatus {
   bool pt100_ok    = false;
   bool rtc_ok      = false;
   bool servo_ok    = false;
-  bool relay_ok    = false;
   bool buzzer_ok   = false;
   bool lcd_ok      = false;
 

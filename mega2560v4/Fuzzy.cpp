@@ -1,65 +1,68 @@
 #include "fuzzy.h"
+#include "config.h"
 
 // =====================================================
 // FUZZIFIKASI
 // =====================================================
+// Fungsi bantu (nilai keanggotaan 0..1)
+static float rampNaik(float x, float a, float b) {    // 0 di x<=a, 1 di x>=b
+  if (x <= a) return 0;
+  if (x >= b) return 1;
+  return (x - a) / (b - a);
+}
+
+static float rampTurun(float x, float a, float b) {   // 1 di x<=a, 0 di x>=b
+  if (x <= a) return 1;
+  if (x >= b) return 0;
+  return (b - x) / (b - a);
+}
+
+static float segitiga(float x, float a, float m, float b) {
+  if (x <= a || x >= b) return 0;
+  return (x <= m) ? (x - a) / (m - a) : (b - x) / (b - m);
+}
+
+// ---- Galat (e = setpoint - suhu), rentang diperketat untuk fase tahan ----
 static Interval fuzzGalatNegatif(float e) {
-  Interval r = {0, 0};
-  if (e <= -10) r.umf = 1;
-  else if (e < 3) r.umf = (3 - e) / 13.0;
-  if (e <= -10) r.lmf = 1;
-  else if (e < -3) r.lmf = (-3 - e) / 7.0;
-  if (r.lmf < 0) r.lmf = 0;
+  Interval r;
+  r.umf = rampTurun(e, -2, 1);
+  r.lmf = rampTurun(e, -3, -1);
   return r;
 }
 
 static Interval fuzzGalatNol(float e) {
-  Interval r = {0, 0};
-  if (e >= -9 && e <= 0) r.umf = (e + 9) / 9.0;
-  else if (e > 0 && e <= 9) r.umf = (9 - e) / 9.0;
-  if (e >= -3 && e <= 0) r.lmf = (e + 3) / 3.0;
-  else if (e > 0 && e <= 3) r.lmf = (3 - e) / 3.0;
-  if (r.lmf < 0) r.lmf = 0;
+  Interval r;
+  r.umf = segitiga(e, -4, 0, 4);
+  r.lmf = segitiga(e, -1.5, 0, 1.5);
   return r;
 }
 
 static Interval fuzzGalatPositif(float e) {
-  Interval r = {0, 0};
-  if (e >= 10) r.umf = 1;
-  else if (e > -3) r.umf = (e + 3) / 13.0;
-  if (e >= 10) r.lmf = 1;
-  else if (e > 3) r.lmf = (e - 3) / 7.0;
-  if (r.lmf < 0) r.lmf = 0;
+  Interval r;
+  r.umf = rampNaik(e, -1, 4);
+  r.lmf = rampNaik(e, 1, 5);
   return r;
 }
 
+// ---- Delta galat (per siklus 10 detik), sesuai data nyata -1,9 .. +1,4 ----
 static Interval fuzzDeltaTurun(float d) {
-  Interval r = {0, 0};
-  if (d <= -6) r.umf = 1;
-  else if (d < 2) r.umf = (2 - d) / 8.0;
-  if (d <= -6) r.lmf = 1;
-  else if (d < -1) r.lmf = (-1 - d) / 5.0;
-  if (r.lmf < 0) r.lmf = 0;
+  Interval r;
+  r.umf = rampTurun(d, -1.5, 0.5);
+  r.lmf = rampTurun(d, -2.5, -0.5);
   return r;
 }
 
 static Interval fuzzDeltaTetap(float d) {
-  Interval r = {0, 0};
-  if (d >= -4.5 && d <= 0) r.umf = (d + 4.5) / 4.5;
-  else if (d > 0 && d <= 4.5) r.umf = (4.5 - d) / 4.5;
-  if (d >= -1.5 && d <= 0) r.lmf = (d + 1.5) / 1.5;
-  else if (d > 0 && d <= 1.5) r.lmf = (1.5 - d) / 1.5;
-  if (r.lmf < 0) r.lmf = 0;
+  Interval r;
+  r.umf = segitiga(d, -2, 0, 2);
+  r.lmf = segitiga(d, -0.8, 0, 0.8);
   return r;
 }
 
 static Interval fuzzDeltaNaik(float d) {
-  Interval r = {0, 0};
-  if (d >= 6) r.umf = 1;
-  else if (d > -2) r.umf = (d + 2) / 8.0;
-  if (d >= 6) r.lmf = 1;
-  else if (d > -1) r.lmf = (d + 1) / 7.0;
-  if (r.lmf < 0) r.lmf = 0;
+  Interval r;
+  r.umf = rampNaik(d, -0.5, 1.5);
+  r.lmf = rampNaik(d, 0.5, 2.5);
   return r;
 }
 
@@ -101,7 +104,8 @@ static const uint8_t RULE[3][3][3] = {
   { {0,0,0}, {0,0,0}, {1,1,0} },
   { {1,1,0}, {2,2,1}, {2,2,1} }
 };
-static const float SINGLETON[3] = {0.0, 45.0, 90.0};
+// Keluaran dalam skala bukaan katup (0 = tutup .. 90 = buka penuh), lihat Config.h
+static const float SINGLETON[3] = {KELUARAN_KECIL, KELUARAN_SEDANG, KELUARAN_BESAR};
 
 static float hitungKM(const float y[], const float wHigh[], const float wLow[], bool kiri) {
   float bobot[3];
@@ -131,7 +135,7 @@ static float hitungKM(const float y[], const float wHigh[], const float wLow[], 
 // =====================================================
 float hitungIT2FL(float e, float d, float w) {
   if (e < -10) e = -10; if (e > 10) e = 10;
-  if (d < -6)  d = -6;  if (d > 6)  d = 6;
+  if (d < -3)  d = -3;  if (d > 3)  d = 3;
   if (w < 0)   w = 0;   if (w > 15) w = 15;
 
   Interval fE[3] = { fuzzGalatNegatif(e), fuzzGalatNol(e), fuzzGalatPositif(e) };
@@ -152,7 +156,7 @@ float hitungIT2FL(float e, float d, float w) {
       }
 
   float totalHigh = fHigh[0] + fHigh[1] + fHigh[2];
-  if (totalHigh < 1e-6) return 45.0;
+  if (totalHigh < 1e-6) return SINGLETON[1];
 
   float yl = hitungKM(SINGLETON, fHigh, fLow, true);
   float yr = hitungKM(SINGLETON, fHigh, fLow, false);

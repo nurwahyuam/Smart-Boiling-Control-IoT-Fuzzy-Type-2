@@ -14,8 +14,8 @@ void initDisplay() {
   lcd.init();
   lcd.backlight();
   lcd.clear();
-  lcd.setCursor(0, 0); lcd.print(F("SMART BOILING"));
-  lcd.setCursor(0, 1); lcd.print(F("Booting..."));
+  lcd.setCursor(0, 0); lcd.print(F("|  SMART BOIL  |"));
+  lcd.setCursor(0, 1); lcd.print(F("|  Booting...  |"));
   delay(1000);
 }
 
@@ -35,9 +35,9 @@ void tampilLCD() {
       DateTime now = rtc.now();
       char b0[17];
       char b1[17];
-      snprintf(b0, sizeof(b0), "%02d-%02d-%04d     ",
+      snprintf(b0, sizeof(b0), "|  %02d-%02d-%04d  |",
                now.day(), now.month(), now.year());
-      snprintf(b1, sizeof(b1), "%02d:%02d:%02d      ",
+      snprintf(b1, sizeof(b1), "|   %02d:%02d:%02d   |",
                now.hour(), now.minute(), now.second());
       lcd.setCursor(0, 0); lcd.print(b0);
       lcd.setCursor(0, 1); lcd.print(b1);
@@ -48,11 +48,11 @@ void tampilLCD() {
   } else {
     // === Layar 1: Data Proses ===
     lcd.setCursor(0, 0);
-    lcd.print(F("T:"));
-    lcd.print(suhuAktual, 1);
+    lcd.print(F("|T:"));
+    lcd.print(round(suhuAktual * 100.0) / 100.0, 2);
     lcd.print(F("C SP:"));
     lcd.print(setpointSuhu, 0);
-    lcd.print(F("   "));
+    lcd.print(F("|"));
 
     unsigned long sisa = 0;
     if (state == RUNNING && wtAktif && millis() - waktuMulaiHerbal < durasiPerebusan) {
@@ -60,7 +60,7 @@ void tampilLCD() {
     }
 
     lcd.setCursor(0, 1);
-    lcd.print(F("s:"));
+    lcd.print(F("| s:"));
     if (sisa > 0) {
       char buf[6];
       snprintf(buf, sizeof(buf), "%02lu:%02lu", sisa / 60, sisa % 60);
@@ -70,6 +70,6 @@ void tampilLCD() {
     }
     lcd.print(' ');
     lcd.print(namaStateSingkat());
-    lcd.print(F("      "));
+    lcd.print(F(" |"));
   }
 }
