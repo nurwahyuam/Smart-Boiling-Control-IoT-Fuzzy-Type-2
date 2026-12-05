@@ -9,20 +9,27 @@ extern uint8_t bacaFault();
 extern void clearFault();
 extern float bacaSuhu();
 
+// Konversi bukaan logika (0 = tutup, 90 = buka penuh) ke sudut servo
+// sesuai kalibrasi SERVO_TUTUP / SERVO_BUKA di Config.h
+void setKatup(float bukaan) {
+  if (bukaan < 0)  bukaan = 0;
+  if (bukaan > 90) bukaan = 90;
+  float sudut = SERVO_TUTUP + (SERVO_BUKA - SERVO_TUTUP) * (bukaan / 90.0);
+  servoValve.write((int)(sudut + 0.5));
+}
+
 void initControl() {
   servoValve.attach(PIN_SERVO);
-  servoValve.write(0);
+  setKatup(0);   // katup tertutup
 
-  pinMode(PIN_SOLENOID, OUTPUT);
-  digitalWrite(PIN_SOLENOID, LOW);
   pinMode(PIN_BUZZER, OUTPUT);
-  digitalWrite(PIN_BUZZER, LOW);
+  digitalWrite(PIN_BUZZER, HIGH);   // buzzer aktif-LOW: HIGH = diam
 }
 
 void bunyikanBuzzer(int kali) {
   for (int i = 0; i < kali; i++) {
-    digitalWrite(PIN_BUZZER, HIGH); delay(300);
-    digitalWrite(PIN_BUZZER, LOW);  delay(300);
+    digitalWrite(PIN_BUZZER, LOW);  delay(300);   // bunyi
+    digitalWrite(PIN_BUZZER, HIGH); delay(300);   // diam
   }
 }
 
@@ -33,6 +40,7 @@ void siklusKendali() {
   uint8_t fault = bacaFault();
   if (fault) {
     clearFault();
+    // Sensor error: servo dibiarkan di posisi terakhir, proses tetap berjalan
     Serial1.print("SENSOR_ERROR,");
     Serial1.println(fault, HEX);
     Serial.print(F("SENSOR_ERROR 0x")); Serial.println(fault, HEX);
@@ -51,13 +59,13 @@ void siklusKendali() {
   }
 
   if (state != RUNNING) {
-    servoValve.write(0);
+    setKatup(0);
     servoPos = 0;
     return;
   }
 
   if (!wtAktif) {
-    servoValve.write(90);
+    setKatup(90);
     servoPos = 90;
     return;
   }
@@ -67,10 +75,9 @@ void siklusKendali() {
   suhuSebelumnya = galatSuhu;
 
   float wMenit = (millis() - waktuMulaiHerbal) / 60000.0;
+  // Keluaran fuzzy sudah dalam skala bukaan (KELUARAN_KECIL .. KELUARAN_BESAR)
   float sudut = hitungIT2FL(galatSuhu, deltaError, wMenit);
-  if (sudut < 0)  sudut = 0;
-  if (sudut > 90) sudut = 90;
-  servoValve.write((int)sudut);
+  setKatup(sudut);
   servoPos = sudut;
 
   Serial.print(F("e=")); Serial.print(galatSuhu, 2);
@@ -107,7 +114,6 @@ void periksaKesiapan() {
   waktuMulaiProses  = millis();
   wtAktif           = false;
   state             = RUNNING;
-  digitalWrite(PIN_SOLENOID, HIGH);
 
   Serial1.println("EVENT,STARTED");
   Serial1.println("STATE,RUNNING");
@@ -122,9 +128,8 @@ void periksaWaktuPerebusan() {
       (millis() - waktuMulaiHerbal) >= durasiPerebusan) {
 
     state = FINISHED;
-    servoValve.write(0);
+    setKatup(0);
     servoPos = 0;
-    digitalWrite(PIN_SOLENOID, LOW);
 
     float tTotal = (millis() - waktuMulaiProses) / 1000.0;
     float wAkhir = (millis() - waktuMulaiHerbal) / 1000.0;
@@ -150,13 +155,11 @@ void resetSistem() {
   wtAktif = false;
   suhuSebelumnya = 0; deltaError = 0;
   servoPos = 0;
-  servoValve.write(0);
-  digitalWrite(PIN_SOLENOID, LOW);
+  setKatup(0);
 }
 
 void hentikanSistem() {
   state = STOPPED;
-  servoValve.write(0);
+  setKatup(0);
   servoPos = 0;
-  digitalWrite(PIN_SOLENOID, LOW);
 }

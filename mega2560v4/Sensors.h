@@ -9,7 +9,6 @@ void cekSemuaKomponen();
 void cekMAX31865();
 void cekRTC();
 void cekServo();
-void cekRelay();
 void cekBuzzer();
 
 float bacaSuhu();
