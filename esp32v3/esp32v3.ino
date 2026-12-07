@@ -1,213 +1,240 @@
-#include <WiFi.h>
-#include <time.h>
-#include "Config.h"
 #include "TelegramHandler.h"
-#include "FirebaseHandler.h"
+#include <WiFi.h>
+
+WiFiClientSecure client;
+UniversalTelegramBot bot(BOT_TOKEN, client);
 
 // ==========================================
-// VARIABEL GLOBAL (DEFINISI)
+// ANTRIAN PESAN (pengganti delay())
+// Semua pesan masuk antrian, lalu dikirim satu per satu dengan
+// jeda minimal JEDA_TELEGRAM antar akses HTTPS, berbasis millis().
 // ==========================================
-float suhu         = 0;
-float errorSuhu    = 0;
-float setpointSuhu = 0;
-float deltaError   = 0;
-float tProses      = 0;
-float wDetik       = 0;
-float servoPos     = 0;
-unsigned long sisaDetik = 0;
-String statusProses = "WAITING";
-String tanggal = "-";
-String waktu   = "-";
-bool dataTersedia = false;
+struct PesanAntrian {
+  String teks;
+  bool   menu;
+};
 
-bool notifStarted  = false;
-bool notifT90      = false;
-bool notifFinished = false;
+const int ANTRIAN_MAKS = 8;
+PesanAntrian antrian[ANTRIAN_MAKS];
+int antrianKepala = 0;
+int antrianJumlah = 0;
 
-HardwareSerial MegaSerial(2);
+const unsigned long JEDA_TELEGRAM    = 250;    // jeda antar akses HTTPS
+const unsigned long INTERVAL_POLLING = 1000;   // cek pesan masuk tiap 1 detik
+unsigned long tTelegramTerakhir = 0;
+unsigned long tPolling          = 0;
 
 // ==========================================
-// TIMER
+// MENUNGGU KONFIRMASI DARI MEGA
+// Satu pesan balasan saja: setelah Mega membalas ACK (atau timeout).
 // ==========================================
-unsigned long timerTelegram   = 0;
-unsigned long timerMonitoring = 0;
-unsigned long timerFirebaseLog = 0;
+const unsigned long TIMEOUT_ACK = 5000;
+unsigned long tungguACK[CMD_JUMLAH] = {0, 0, 0, 0};   // 0 = tidak menunggu
+float setpointDikirim = 0;
+int   waktuDikirim    = 0;
+const char* const NAMA_PERINTAH[CMD_JUMLAH] = {
+  "Setpoint suhu", "Waktu perebusan", "STOP", "RESET"
+};
 
-const unsigned long INTERVAL_TELEGRAM     = 1000;
-const unsigned long INTERVAL_MONITORING   = 30000;
-const unsigned long INTERVAL_FIREBASE_LOG = 10000;
-
-// ==========================================
-// FUNGSI UTILITAS
-// ==========================================
-String formatWaktu(unsigned long detik) {
-  char hasil[20];
-  snprintf(hasil, sizeof(hasil), "%02lu:%02lu:%02lu",
-           detik / 3600, (detik % 3600) / 60, detik % 60);
-  return String(hasil);
+static void antrikanPesan(const String& teks, bool menu) {
+  if (antrianJumlah >= ANTRIAN_MAKS) {
+    Serial.println("Antrian Telegram penuh, pesan dibuang.");
+    return;
+  }
+  int ekor = (antrianKepala + antrianJumlah) % ANTRIAN_MAKS;
+  antrian[ekor].teks = teks;
+  antrian[ekor].menu = menu;
+  antrianJumlah++;
 }
 
-unsigned long getEpoch() {
-  time_t now;
-  time(&now);
-  if (now < 1600000000) return millis() / 1000;
-  return (unsigned long)now;
+static void kirimDariAntrian() {
+  PesanAntrian& p = antrian[antrianKepala];
+  if (p.menu) {
+    String keyboardJson = "[[\"Set Suhu\"], [\"Set Waktu\"], [\"Status Sistem\"], [\"Mulai Proses\"]]";
+    bot.sendMessageWithReplyKeyboard(CHAT_ID, p.teks, "", keyboardJson, true, false);
+  } else {
+    bot.sendMessage(CHAT_ID, p.teks, "");
+  }
+  p.teks = "";
+  antrianKepala = (antrianKepala + 1) % ANTRIAN_MAKS;
+  antrianJumlah--;
 }
 
-int splitCSV(String data, String parts[], int maxParts) {
-  int jumlah = 0;
-  int posisiAwal = 0;
-  while (jumlah < maxParts) {
-    int posisiKoma = data.indexOf(',', posisiAwal);
-    if (posisiKoma == -1) {
-      parts[jumlah++] = data.substring(posisiAwal);
+void inisialisasiTelegram() {
+  client.setInsecure();
+}
+
+void kirimTelegram(String pesan) {
+  if (WiFi.status() != WL_CONNECTED) return;
+  antrikanPesan(pesan, false);
+}
+
+void tampilkanMenuBawah() {
+  antrikanPesan("Menu Kontrol Perebusan aktif.\nSilakan pilih menu di bawah:", true);
+}
+
+// Dipanggil dari loop(): kirim satu pesan antrian, atau cek pesan masuk
+void prosesTelegram() {
+  if (WiFi.status() != WL_CONNECTED) return;
+
+  unsigned long now = millis();
+  if (now - tTelegramTerakhir < JEDA_TELEGRAM) return;
+
+  if (antrianJumlah > 0) {
+    kirimDariAntrian();
+    tTelegramTerakhir = millis();
+    return;
+  }
+
+  if (now - tPolling >= INTERVAL_POLLING) {
+    tPolling = now;
+    bool adaPesan = bacaTelegram();
+    tTelegramTerakhir = millis();
+    if (adaPesan) tPolling = now - INTERVAL_POLLING;   // cek lagi segera setelah jeda
+  }
+}
+
+bool bacaTelegram() {
+  int jumlahPesan = bot.getUpdates(bot.last_message_received + 1);
+  for (int i = 0; i < jumlahPesan; i++) {
+    String chat_id = bot.messages[i].chat_id;
+    String teks    = bot.messages[i].text;
+    if (chat_id != CHAT_ID) continue;
+    teks.trim();
+    prosesPerintahTelegram(teks);
+  }
+  return jumlahPesan > 0;
+}
+
+static void tandaiMenunggu(KodePerintah kode) {
+  tungguACK[kode] = millis();
+  if (tungguACK[kode] == 0) tungguACK[kode] = 1;
+}
+
+void konfirmasiACK(KodePerintah kode) {
+  bool menunggu = (tungguACK[kode] != 0);
+  tungguACK[kode] = 0;
+
+  switch (kode) {
+    case CMD_SETPOINT:
+      if (menunggu) kirimTelegram("Setpoint suhu diterima Arduino Mega: " + String(setpointDikirim, 2) + " °C");
+      else          kirimTelegram("Setpoint suhu diterima Arduino Mega.");
       break;
-    }
-    parts[jumlah++] = data.substring(posisiAwal, posisiKoma);
-    posisiAwal = posisiKoma + 1;
+    case CMD_TIME:
+      if (menunggu) kirimTelegram("Waktu perebusan diterima Arduino Mega: " + String(waktuDikirim) + " menit");
+      else          kirimTelegram("Waktu perebusan diterima Arduino Mega.");
+      break;
+    case CMD_STOP:
+      kirimTelegram("Perintah STOP diterima Arduino Mega.");
+      break;
+    case CMD_RESET:
+      kirimTelegram("Sistem berhasil di-reset ke WAITING.");
+      break;
+    default:
+      break;
   }
-  for (int i = 0; i < jumlah; i++) parts[i].trim();
-  return jumlah;
 }
 
-// ==========================================
-// LOGIKA PENERIMAAN DATA DARI MEGA
-// ==========================================
-void prosesDataSensor(String data) {
-  String bagian[12];
-  int jumlah = splitCSV(data, bagian, 12);
+void periksaTimeoutACK() {
+  unsigned long now = millis();
+  for (int k = 0; k < CMD_JUMLAH; k++) {
+    if (tungguACK[k] != 0 && now - tungguACK[k] >= TIMEOUT_ACK) {
+      tungguACK[k] = 0;
+      kirimTelegram(String("Perintah ") + NAMA_PERINTAH[k] + " belum dikonfirmasi Arduino Mega.\n"
+                    "Kemungkinan nilai di luar rentang atau Mega tidak terhubung.\n"
+                    "Detail ada di Serial Monitor Mega.");
+    }
+  }
+}
 
-  if (jumlah < 12) {
-    Serial.println("Format data Mega tidak lengkap!");
+void prosesPerintahTelegram(String teks) {
+  // Tangkap input dari Reply Keyboard (Bar Bawah)
+  if (teks == "/start" || teks == "/help" || teks == "/menu") {
+    tampilkanMenuBawah();
     return;
   }
 
-  suhu         = bagian[1].toFloat();
-  errorSuhu    = bagian[2].toFloat();
-  setpointSuhu = bagian[3].toFloat();
-  deltaError   = bagian[4].toFloat();
-  tProses      = bagian[5].toFloat();
-  wDetik       = bagian[6].toFloat();
-  sisaDetik    = bagian[8].toInt();
-  servoPos     = bagian[9].toFloat();
-  tanggal      = bagian[10];
-  waktu        = bagian[11];
+  if (teks == "Set Suhu") {
+    kirimTelegram("Silakan ketik nominal suhunya dengan awalan slash.\nContoh: /setpoint 90");
+    return;
+  }
 
-  dataTersedia = true;
-  terapkanState(bagian[7]);
-}
+  if (teks == "Set Waktu") {
+    kirimTelegram("Silakan ketik durasinya dengan awalan slash.\nContoh: /time 30");
+    return;
+  }
 
-void terapkanState(String stateBaru) {
-  stateBaru.trim();
-  if (stateBaru.length() == 0) return;
-  if (stateBaru == statusProses) return;
+  if (teks == "Status Sistem" || teks == "/status") {
+    MegaSerial.println("CMD,STATUS");
+    String pesan = "STATUS MONITORING\n\n";
+    pesan += "State: " + statusProses + "\n";
+    if (dataTersedia) {
+      pesan += "Suhu: " + String(suhu, 2) + " °C\n";
+      pesan += "Setpoint: " + String(setpointSuhu, 2) + " °C\n";
+      pesan += "Galat: " + String(errorSuhu, 2) + " °C\n";
+      pesan += "Tanggal: " + tanggal + "\n";
+      pesan += "Waktu: " + waktu + "\n";
+      pesan += "Sisa waktu: " + formatWaktu(sisaDetik);
+    } else {
+      pesan += "Belum menerima data sensor.";
+    }
+    kirimTelegram(pesan);
+    return;
+  }
 
-  String stateLama = statusProses;
-  statusProses = stateBaru;
+  if (teks == "Mulai Proses") {
+    kirimTelegram("Sistem akan otomatis berjalan (RUNNING) saat setpoint suhu dan waktu sudah diatur, serta sensor siap.");
+    return;
+  }
 
-  if (stateBaru == "WAITING") {
+  // --- PERINTAH BAWAAN ---
+  // Balasan ke pengguna hanya SATU: setelah Mega mengirim ACK (lihat konfirmasiACK)
+  if (teks.startsWith("/setpoint")) {
+    int sp = teks.indexOf(' ');
+    if (sp == -1) { kirimTelegram("Format: /setpoint 90"); return; }
+    float nilai = teks.substring(sp + 1).toFloat();
+    if (nilai <= 0 || nilai > 150) {
+      kirimTelegram("Setpoint tidak valid! 1-150 °C.");
+      return;
+    }
+    MegaSerial.print("CMD,SETPOINT,");
+    MegaSerial.println(nilai, 2);
+    setpointDikirim = nilai;
+    tandaiMenunggu(CMD_SETPOINT);
+  }
+  else if (teks.startsWith("/time")) {
+    int sp = teks.indexOf(' ');
+    if (sp == -1) { kirimTelegram("Format: /time 30"); return; }
+    int nilai = teks.substring(sp + 1).toInt();
+    if (nilai < 1 || nilai > 1440) {
+      kirimTelegram("Waktu tidak valid! 1-1440 menit.");
+      return;
+    }
+    MegaSerial.print("CMD,TIME,");
+    MegaSerial.println(nilai);
+    waktuDikirim = nilai;
+    tandaiMenunggu(CMD_TIME);
+  }
+  else if (teks == "/stop") {
+    MegaSerial.println("CMD,STOP");
+    tandaiMenunggu(CMD_STOP);
+  }
+  else if (teks == "/reset") {
+    MegaSerial.println("CMD,RESET");
     notifStarted = notifT90 = notifFinished = false;
-  }
-
-  if (stateBaru == "RUNNING" && !notifStarted) {
-    notifStarted = true;
-    notifT90 = notifFinished = false;
-    kirimTelegram(
-      "PROSES PEREBUSAN DIMULAI\n\n"
-      "Setpoint suhu: " + String(setpointSuhu, 1) + " °C\n"
-      "Durasi       : " + String((int)(sisaDetik / 60)) + " menit\n\n"
-      "Fase pemanasan berjalan..."
-    );
-  }
-  catatEventKeFirebase("STATE berubah: " + stateLama + " -> " + stateBaru);
-}
-
-void prosesEvent(String data) {
-  if (data == "EVENT,MEGA_READY") {
-    kirimTelegram("Arduino Mega berhasil terhubung dengan ESP32.");
-    return;
-  }
-  if (data.startsWith("EVENT,T90,")) {
-    if (!notifT90) {
-      notifT90 = true;
-      float t90 = data.substring(10).toFloat();
-      kirimTelegram("SUHU MENCAPAI SETPOINT\n\nSuhu menyentuh ambang pemanasan (90 °C).\nWaktu capai: " + String(t90, 1) + " detik.");
-      catatEventKeFirebase("T90 tercapai pada " + String(t90, 1) + " detik");
-    }
-    return;
-  }
-  if (data.startsWith("EVENT,FINISHED,")) {
-    if (!notifFinished) {
-      notifFinished = true;
-      String bagian[4];
-      splitCSV(data, bagian, 4);
-      kirimTelegram("PROSES PEREBUSAN SELESAI\n\nTotal proses: " + String(bagian[2]) + " detik\nDurasi herbal: " + String(bagian[3]) + " detik");
-      catatEventKeFirebase("Proses perebusan selesai");
-    }
-    return;
+    tandaiMenunggu(CMD_RESET);
   }
 }
 
-void prosesACK(String data) {
-  if (data == "ACK,SETPOINT") kirimTelegram("Setpoint suhu berhasil diterima Arduino Mega.");
-  else if (data == "ACK,TIME") kirimTelegram("Waktu perebusan berhasil diterima Arduino Mega.");
-  else if (data == "ACK,STOP") kirimTelegram("Perintah STOP diterima Arduino Mega.");
-  else if (data == "ACK,RESET") kirimTelegram("Sistem berhasil di-reset ke WAITING.");
-}
-
-void bacaDataMega() {
-  while (MegaSerial.available()) {
-    String data = MegaSerial.readStringUntil('\n');
-    data.trim();
-    if (data.length() == 0) continue;
-
-    if (data.startsWith("DATA,")) prosesDataSensor(data);
-    else if (data.startsWith("STATE,")) terapkanState(data.substring(6));
-    else if (data.startsWith("EVENT,")) prosesEvent(data);
-    else if (data.startsWith("ACK,")) prosesACK(data);
-    else if (data.startsWith("ERR,")) kirimTelegram("PERINTAH DITOLAK MEGA:\n" + data);
-    else if (data.startsWith("SENSOR_ERROR,")) kirimTelegram("PERINGATAN!\nSensor MAX31865 error.\n" + data);
-  }
-}
-
-// ==========================================
-// SETUP & LOOP
-// ==========================================
-void setup() {
-  Serial.begin(9600);
-  MegaSerial.begin(9600, SERIAL_8N1, 16, 17);
-  MegaSerial.setTimeout(1000);
-
-  Serial.println("ESP32 Monitoring Perebusan Herbal");
-  WiFi.begin(ssid, password);
-  while (WiFi.status() != WL_CONNECTED) { delay(500); Serial.print("."); }
-  Serial.println("\nWiFi terhubung!");
-
-  configTime(GMT_OFFSET, DAYLIGHT_OFFSET, NTP_SERVER);
-  struct tm timeinfo;
-  int retry = 0;
-  while (!getLocalTime(&timeinfo) && retry < 20) { delay(500); retry++; }
-  
-  inisialisasiTelegram();
-  Serial.println("Sistem Siap!");
-}
-
-void loop() {
-  bacaDataMega();
-
-  if (millis() - timerTelegram >= INTERVAL_TELEGRAM) {
-    timerTelegram = millis();
-    if (WiFi.status() == WL_CONNECTED) bacaTelegram();
-    else WiFi.reconnect();
-  }
-
-  if (statusProses == "RUNNING" && dataTersedia && millis() - timerMonitoring >= INTERVAL_MONITORING) {
-    timerMonitoring = millis();
-    kirimMonitoring();
-  }
-
-  if (dataTersedia && (statusProses == "RUNNING" || statusProses == "FINISHED") && millis() - timerFirebaseLog >= INTERVAL_FIREBASE_LOG) {
-    timerFirebaseLog = millis();
-    kirimLogKeFirebase();
-  }
+void kirimMonitoring() {
+  String pesan = "🌿 *MONITORING PEREBUSAN*\n";
+  pesan += "━━━━━━━━━━━━━━━\n";
+  pesan += "🌡 Suhu     : " + String(suhu, 2) + " °C\n";
+  pesan += "🎯 Setpoint : " + String(setpointSuhu, 2) + " °C\n";
+  pesan += "📉 Galat    : " + String(errorSuhu, 2) + " °C\n";
+  pesan += "📌 Status   : " + statusProses + "\n";
+  pesan += "⏳ Sisa     : " + formatWaktu(sisaDetik) + "\n";
+  pesan += "━━━━━━━━━━━━━━━\n";
+  pesan += "🕒 " + tanggal + "  " + waktu;
+  kirimTelegram(pesan);
 }

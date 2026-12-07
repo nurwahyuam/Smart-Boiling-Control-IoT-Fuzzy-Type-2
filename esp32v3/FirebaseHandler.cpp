@@ -1,5 +1,6 @@
 #include "FirebaseHandler.h"
 #include <HTTPClient.h>
+#include <WiFi.h>
 
 void kirimLogKeFirebase() {
   if (WiFi.status() != WL_CONNECTED) {
